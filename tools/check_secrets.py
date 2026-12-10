@@ -13,6 +13,7 @@ PATTERNS = [
     ('OpenAI／OpenRouter 類金鑰', re.compile(r'\bsk-(?:or-|proj-|ant-)?[A-Za-z0-9_\-]{20,}')),
     ('Groq 金鑰', re.compile(r'\bgsk_[A-Za-z0-9]{20,}')),
     ('Tavily 金鑰', re.compile(r'\btvly-[A-Za-z0-9\-]{20,}')),
+    ('NVIDIA 金鑰', re.compile(r'\bnvapi-[A-Za-z0-9_\-]{20,}')),
     ('Google API 金鑰', re.compile(r'\bAIza[0-9A-Za-z_\-]{30,}')),
     ('GitHub token', re.compile(r'\bgh[pousr]_[A-Za-z0-9]{30,}')),
     ('私鑰', re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----')),
