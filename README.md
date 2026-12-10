@@ -66,6 +66,7 @@ python3 ask.py --watch
 | `providers.json` | 各家來源（AI 模型與搜尋服務）：網址、模型、每天上限、資料政策、國家、最後確認日 |
 | `docs/金鑰設定.md` | 申請金鑰、存進鑰匙圈、確認 |
 | `docs/新增來源.md` | 加一家新來源的步驟與審查清單 |
+| `local/settings.json` | **不進版控**的本機設定（例如 Cloudflare 帳號 ID）；`providers.json` 的網址用 `{名稱}` 引用，缺值的那一家自動停用 |
 | `tools/check_secrets.py` | commit 前檢查有沒有像金鑰的字串 |
 | `tests/` | 用本機假伺服器測試：回答不被執行、額度用完換下一家、金鑰不外洩、只派給有搜尋的來源 |
 

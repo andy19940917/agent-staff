@@ -196,6 +196,14 @@ class AskTest(unittest.TestCase):
         self.assertFalse(os.path.exists(CANARY))
         self.assertNotIn(FAKE_KEY, self.all_written())
 
+    def test_local_settings_placeholder(self):
+        self.conf([dict(self.prov('ok'), base_url=self.base + '/{ACC}/ok')])
+        os.environ['AGENT_STAFF_LOCAL'] = os.path.join(self.tmp, 'settings.json')
+        self.assertEqual(ask.load_providers(), [])  # 沒有本機設定：這一家停用
+        json.dump({'ACC': 'acct123'}, open(os.environ['AGENT_STAFF_LOCAL'], 'w'))
+        self.assertEqual(ask.load_providers()[0]['base_url'], self.base + '/acct123/ok')
+        os.environ.pop('AGENT_STAFF_LOCAL')
+
     def test_https_only(self):
         os.environ.pop('AGENT_STAFF_TEST')
         with self.assertRaises(SystemExit):

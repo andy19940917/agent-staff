@@ -56,6 +56,40 @@
       "note": "2026-12-10 實測：免費方案開 Google 搜尋一律 429（額度為零）；2.5 系列回 404。先不開搜尋。"
     },
     {
+      "name": "mistral",
+      "kind": "openai",
+      "base_url": "https://api.mistral.ai/v1",
+      "models": [
+        "mistral-small-latest",
+        "mistral-medium-latest"
+      ],
+      "search": false,
+      "daily_limit": 200,
+      "data_policy": "免費（Experiment）方案可能拿輸入訓練；只送公開資料",
+      "signup": "https://console.mistral.ai",
+      "country": "法國",
+      "note": "上限沒有公開，在管理介面看；模型名稱用 --models mistral 確認",
+      "checked": "2026-12-11",
+      "enabled": true
+    },
+    {
+      "name": "cloudflare",
+      "kind": "openai",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+      "models": [
+        "@cf/openai/gpt-oss-120b",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+      ],
+      "search": false,
+      "daily_limit": 60,
+      "data_policy": "Workers AI；帳號 ID 放 local/settings.json（不進版控）",
+      "signup": "https://dash.cloudflare.com （AI → Workers AI → REST API）",
+      "country": "美國",
+      "note": "免費每天 10,000 neurons（UTC 0 點重置），超過就停；daily_limit 設保守，實測後再調",
+      "checked": "2026-12-11",
+      "enabled": true
+    },
+    {
       "name": "tavily",
       "kind": "tavily",
       "base_url": "https://api.tavily.com",

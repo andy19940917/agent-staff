@@ -58,10 +58,25 @@ class Failed(Exception):
 
 
 # ---------- 設定與金鑰 ----------
+def local_settings():
+    """本機設定 local/settings.json（不進版控）：例如帳號 ID。providers.json 的 base_url 可以用 {名稱} 引用。"""
+    f = os.environ.get('AGENT_STAFF_LOCAL', os.path.join(HERE, 'local', 'settings.json'))
+    if not os.path.exists(f):
+        return {}
+    with open(f, encoding='utf-8') as fh:
+        return {str(k): str(v) for k, v in json.load(fh).items()}
+
+
 def load_providers(path=None):
     path = path or os.environ.get('AGENT_STAFF_PROVIDERS', os.path.join(HERE, 'providers.json'))
     with open(path, encoding='utf-8') as f:
         ps = json.load(f)['providers']
+    loc = local_settings()
+    for p in ps:
+        for k, v in loc.items():
+            p['base_url'] = p['base_url'].replace('{' + k + '}', v)
+        if '{' in p['base_url'] and p.get('enabled', True):
+            p['enabled'] = False  # 本機設定缺值（例如沒有帳號 ID）：先停用這一家，不讓網址帶著大括號送出去
     local_ok = os.environ.get('AGENT_STAFF_TEST') == '1'  # 只有測試可以連本機假伺服器
     for p in ps:
         u = urlparse(p['base_url'])
