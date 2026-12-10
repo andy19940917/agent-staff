@@ -90,6 +90,39 @@
       "enabled": true
     },
     {
+      "name": "nvidia",
+      "kind": "openai",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "models": [
+        "openai/gpt-oss-120b",
+        "meta/llama-3.3-70b-instruct"
+      ],
+      "search": false,
+      "daily_limit": 100,
+      "data_policy": "NVIDIA API catalog 免費試用；只送公開資料",
+      "signup": "https://build.nvidia.com",
+      "country": "美國",
+      "note": "上限不公開；模型名稱用 --models nvidia 確認",
+      "checked": "2026-12-11",
+      "enabled": true
+    },
+    {
+      "name": "cohere",
+      "kind": "openai",
+      "base_url": "https://api.cohere.ai/compatibility/v1",
+      "models": [
+        "command-a-03-2025"
+      ],
+      "search": false,
+      "daily_limit": 30,
+      "data_policy": "試用金鑰每月約 1,000 次（所有功能共用）；只送公開資料",
+      "signup": "https://dashboard.cohere.com/api-keys",
+      "country": "加拿大",
+      "note": "用 OpenAI 相容端點；模型名稱實測後再調",
+      "checked": "2026-12-11",
+      "enabled": true
+    },
+    {
       "name": "tavily",
       "kind": "tavily",
       "base_url": "https://api.tavily.com",
