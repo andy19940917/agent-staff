@@ -68,9 +68,9 @@
       "data_policy": "免費（Experiment）方案可能拿輸入訓練；只送公開資料",
       "signup": "https://console.mistral.ai",
       "country": "法國",
-      "note": "上限沒有公開，在管理介面看；模型名稱用 --models mistral 確認",
+      "note": "2026-12-11 實測：API 回 402；方案頁只有 Free（網頁版聊天，不含 API）、Pro、Team、Pay-as-you-go，免費 API（Experiment）已不提供。停用，不付費。",
       "checked": "2026-12-11",
-      "enabled": true
+      "enabled": false
     },
     {
       "name": "cloudflare",
