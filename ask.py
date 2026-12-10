@@ -49,6 +49,10 @@ def runs_dir():
     return os.environ.get('AGENT_STAFF_RUNS', os.path.join(HERE, 'runs'))
 
 
+COOLDOWN = 90   # 被 429 擋下後，這個模型先休息幾秒
+STRIKES = 6     # 同一天被擋幾次才當作今天額度用完
+
+
 class Exhausted(Exception):
     """額度用完（HTTP 429）：今天不再派給這個來源。"""
 
@@ -203,11 +207,19 @@ def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None):
             tag = model + ('|搜尋' if search else '')  # 額度用完分開記：同一個模型開不開搜尋，額度常常不同
             if tag in u['exhausted']:
                 tried.append(f"{p['name']}/{tag}：今天額度已用完"); continue
+            if u.setdefault('cool', {}).get(tag, 0) > time.time():
+                tried.append(f"{p['name']}/{tag}：冷卻中（每分鐘上限）"); continue
             u['count'] += 1
             try:
                 text, src = CALL[p.get('kind', 'openai')](p, model, key, system, prompt, search)
             except Exhausted:
-                u['exhausted'].append(tag)
+                # 429 多半是「每分鐘」上限：先冷卻一下再用；同一天被擋 STRIKES 次才當作今天用完
+                strikes = u.setdefault('strikes', {})
+                strikes[tag] = strikes.get(tag, 0) + 1
+                if strikes[tag] >= STRIKES:
+                    u['exhausted'].append(tag)
+                else:
+                    u.setdefault('cool', {})[tag] = time.time() + COOLDOWN
                 log({'provider': p['name'], 'model': model, 'search': search, 'status': 'exhausted'})
                 tried.append(f"{p['name']}/{tag}：額度用完"); continue
             except Failed as e:

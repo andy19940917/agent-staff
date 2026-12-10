@@ -115,6 +115,26 @@ class AskTest(unittest.TestCase):
         self.assertEqual(HITS['busy'], 1, '額度用完的來源今天不該再打')
         self.assertEqual(HITS['ok'], 2)
 
+    def test_429_cools_down_then_retries(self):
+        self.conf([self.prov('busy'), self.prov('ok')])
+        self.run_cli()
+        u = ask.load_usage()
+        u[ask.today()]['busy']['cool'] = {k: 0 for k in u[ask.today()]['busy']['cool']}  # 假裝冷卻時間到了
+        ask.save_usage(u)
+        self.run_cli()
+        self.assertEqual(HITS['busy'], 2, '冷卻結束後應該再試一次')
+
+    def test_many_429_means_used_up_today(self):
+        self.conf([self.prov('busy'), self.prov('ok')])
+        for _ in range(ask.STRIKES + 2):
+            u = ask.load_usage()
+            for v in u.get(ask.today(), {}).values():
+                if isinstance(v, dict) and 'cool' in v:
+                    v['cool'] = {}
+            ask.save_usage(u)
+            self.run_cli()
+        self.assertEqual(HITS['busy'], ask.STRIKES)
+
     def test_exhaustion_is_per_model_and_search(self):
         self.conf([dict(self.prov('busy'), models=['m1', 'm2'], search=True), self.prov('ok')])
         with self.assertRaises(SystemExit):
