@@ -36,6 +36,7 @@
    ```
    python3 ask.py 題目.md --out 答案.md            # 一般問答，依 providers.json 順序輪流
    python3 ask.py 題目.md --out 答案.md --search   # 要上網查，只派給有搜尋功能的來源
+   python3 ask.py --web "關鍵字" --domains fda.gov.tw   # 網頁搜尋（搜尋服務 Tavily，不是 AI），只回標題、網址、摘要
    python3 ask.py --status                         # 今天各來源用了多少、哪家沒有金鑰
    ```
 3. 答案檔最後會寫是哪一家、哪個模型回答的；有上網查的會列出搜尋來源。
@@ -62,7 +63,7 @@ python3 ask.py --watch
 | 檔案 | 內容 |
 |---|---|
 | `ask.py` | 派工程式 |
-| `providers.json` | 各家來源：網址、模型、有沒有搜尋、每天上限、資料政策、最後確認日 |
+| `providers.json` | 各家來源（AI 模型與搜尋服務）：網址、模型、每天上限、資料政策、國家、最後確認日 |
 | `docs/金鑰設定.md` | 申請金鑰、存進鑰匙圈、確認 |
 | `docs/新增來源.md` | 加一家新來源的步驟與審查清單 |
 | `tools/check_secrets.py` | commit 前檢查有沒有像金鑰的字串 |

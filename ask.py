@@ -15,10 +15,13 @@
   python3 ask.py 題目.md --out 答案.md --provider groq
   python3 ask.py --status                          今天各來源用了多少
   python3 ask.py --watch                           收件匣模式：常駐，自動回答 runs/queue/ 裡的題目（Ctrl+C 結束）
+  python3 ask.py --web "關鍵字" [--domains a.gov.tw,b.org.tw]   網頁搜尋（搜尋服務，不是 AI），印出標題、網址、摘要
 
 收件匣（讓主管 agent 不用人工介入就能派工；金鑰仍只在本機鑰匙圈）：
   題目：runs/queue/<題號>.json  {"prompt": "…", "search": false, "provider": null, "system": null}
   回答：runs/queue/<題號>.answer.md；失敗：runs/queue/<題號>.error.txt；題目處理完移到 runs/queue/done/
+  網頁搜尋：runs/queue/<題號>.json  {"type": "web", "query": "…", "domains": ["…"], "max_results": 8}
+        → runs/queue/<題號>.answer.json（[{title, url, snippet}]，只是資料，程式不會打開這些網址）
   題號只能用英數字、-、_（不合格的檔案不處理）。
 """
 import argparse
@@ -64,8 +67,8 @@ def load_providers(path=None):
         u = urlparse(p['base_url'])
         if not (u.scheme == 'https' or (local_ok and u.hostname in ('127.0.0.1', 'localhost'))):
             raise SystemExit(f"{p['name']}：base_url 只允許 https（{p['base_url']}）")
-        if p.get('kind', 'openai') not in ('openai', 'gemini'):
-            raise SystemExit(f"{p['name']}：kind 只能是 openai 或 gemini")
+        if p.get('kind', 'openai') not in ('openai', 'gemini', 'tavily'):
+            raise SystemExit(f"{p['name']}：kind 只能是 openai、gemini 或 tavily")
     return [p for p in ps if p.get('enabled', True)]
 
 
@@ -123,8 +126,8 @@ def request(url, headers, body=None):
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
-        if e.code == 429:
-            raise Exhausted(f'HTTP 429')
+        if e.code in (429, 432, 433):  # 432／433：Tavily 的方案額度用完
+            raise Exhausted(f'HTTP {e.code}')
         hint = {401: '金鑰不對', 403: '被拒絕（金鑰權限、地區或防火牆）', 404: '找不到（模型名稱可能已改，用 --models 查）'}.get(e.code, '')
         raise Failed(f'HTTP {e.code}' + (f' {hint}' if hint else ''))  # 不印回應內容：有些服務會把金鑰的一部分放進錯誤訊息
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
@@ -167,6 +170,8 @@ def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None):
     day = usage[today()]
     tried = []
     for p in providers:
+        if p.get('kind') == 'tavily':
+            continue  # 搜尋服務不是 AI，不回答問題
         if only and p['name'] != only:
             continue
         if search and not p.get('search'):
@@ -217,6 +222,43 @@ def list_models(p, key):
     return sorted(i for i in ids if i)
 
 
+def web_search(query, domains=None, max_results=8, providers=None):
+    """網頁搜尋（Tavily 等搜尋服務）。回傳 [{title, url, snippet}]；程式不會打開這些網址。"""
+    query = str(query).strip()[:400]
+    if not query:
+        raise SystemExit('搜尋關鍵字是空的')
+    providers = providers or load_providers()
+    usage = load_usage(); day = usage[today()]; tried = []
+    for p in providers:
+        if p.get('kind') != 'tavily':
+            continue
+        u = day.setdefault(p['name'], {'count': 0, 'exhausted': []})
+        if not isinstance(u.get('exhausted'), list):
+            u['exhausted'] = []
+        if 'web' in u['exhausted'] or u['count'] >= p.get('daily_limit', 10 ** 9):
+            tried.append(f"{p['name']}：今天額度已用完"); continue
+        key = get_key(p['name'])
+        if not key:
+            tried.append(f"{p['name']}：沒有金鑰（見 docs/金鑰設定.md）"); continue
+        body = {'query': query, 'max_results': max(1, min(int(max_results), 20)), 'search_depth': 'basic'}
+        if domains:
+            body['include_domains'] = [str(d) for d in domains][:50]
+        u['count'] += 1
+        try:
+            d = post(p['base_url'].rstrip('/') + '/search', {'Authorization': 'Bearer ' + key}, body)
+        except Exhausted:
+            u['exhausted'].append('web'); tried.append(f"{p['name']}：額度用完"); continue
+        except Failed as e:
+            tried.append(f"{p['name']}：{e}"); continue
+        finally:
+            save_usage(usage)
+        res = [{'title': str(x.get('title', '')), 'url': str(x.get('url', '')), 'snippet': str(x.get('content', ''))[:600]}
+               for x in d.get('results', []) if str(x.get('url', '')).startswith(('https://', 'http://'))]
+        log({'provider': p['name'], 'type': 'web', 'status': 'ok', 'query_chars': len(query), 'results': len(res)})
+        return res
+    raise SystemExit('沒有搜尋服務可以用：\n  ' + '\n  '.join(tried or ['providers.json 沒有 kind=tavily 的來源']))
+
+
 def render(r):
     """回答原樣放進 Markdown；只在最後加上「誰回答的」與搜尋來源。"""
     out = r['text'].rstrip() + f"\n\n---\n回答：{r['provider']}／{r['model']}（{today()}）\n"
@@ -235,6 +277,11 @@ def answer_task(path):
     tid = os.path.basename(path)[:-5]
     with open(path, encoding='utf-8') as f:
         t = json.load(f)
+    if t.get('type') == 'web':
+        res = web_search(t.get('query', ''), t.get('domains') or None, t.get('max_results', 8))
+        with open(os.path.join(q, tid + '.answer.json'), 'w', encoding='utf-8') as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+        return {'provider': '網頁搜尋', 'model': f'{len(res)} 筆'}
     prompt = str(t.get('prompt') or '')
     if not prompt or len(prompt) > MAX_PROMPT:
         raise SystemExit(f'題目是空的或太長（{len(prompt)} 字元）')
@@ -289,7 +336,13 @@ def main(argv=None):
     ap.add_argument('--status', action='store_true', help='顯示今天各來源的用量')
     ap.add_argument('--watch', action='store_true', help='收件匣模式：常駐，自動回答 runs/queue/ 裡的題目')
     ap.add_argument('--models', metavar='來源', help='列出這個來源目前可以用的模型（OpenRouter 只列免費的）')
+    ap.add_argument('--web', metavar='關鍵字', help='網頁搜尋（搜尋服務，不是 AI）')
+    ap.add_argument('--domains', help='只搜這些網站，逗號分隔（搭配 --web）')
     a = ap.parse_args(argv)
+    if a.web:
+        for x in web_search(a.web, a.domains.split(',') if a.domains else None):
+            print(f"- {x['title']}\n  {x['url']}\n  {x['snippet'][:120]}")
+        return
     if a.models:
         p = next((x for x in load_providers() if x['name'] == a.models), None)
         key = p and get_key(p['name'])

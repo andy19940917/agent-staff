@@ -37,6 +37,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply(429, {'error': 'rate limit'})
         if self.path.startswith('/broken'):
             return self.reply(500, {'error': 'oops ' + FAKE_KEY})
+        if self.path.startswith('/tav'):
+            return self.reply(200, {'results': [{'title': 'T', 'url': 'https://a.gov.tw/x', 'content': EVIL},
+                                                {'title': 'bad', 'url': 'file:///etc/passwd', 'content': ''}]})
         if self.path.startswith('/gem'):
             return self.reply(200, {'candidates': [{'content': {'parts': [{'text': '搜尋後的回答'}]},
                                                     'groundingMetadata': {'groundingChunks': [{'web': {'uri': 'https://example.gov.tw/a', 'title': '範例'}}]}}]})
@@ -71,9 +74,9 @@ class AskTest(unittest.TestCase):
             os.remove(CANARY)
         self.tmp = tempfile.mkdtemp()
         os.environ.update({'AGENT_STAFF_TEST': '1', 'AGENT_STAFF_RUNS': os.path.join(self.tmp, 'runs')})
-        for n in ('busy', 'ok', 'broken', 'gem', 'nokey'):
+        for n in ('busy', 'ok', 'broken', 'gem', 'nokey', 'tav'):
             os.environ.pop('AGENT_STAFF_KEY_' + n.upper(), None)
-        for n in ('busy', 'ok', 'broken', 'gem'):
+        for n in ('busy', 'ok', 'broken', 'gem', 'tav'):
             os.environ['AGENT_STAFF_KEY_' + n.upper()] = FAKE_KEY
 
     def conf(self, providers):
@@ -177,6 +180,21 @@ class AskTest(unittest.TestCase):
         ps = {p['name']: p for p in ask.load_providers()}
         self.assertEqual(ask.list_models(ps['ok'], FAKE_KEY), ['m-a', 'm-b'])
         self.assertEqual(ask.list_models(ps['gem'], FAKE_KEY), ['g-new'])
+
+    def test_web_search(self):
+        self.conf([self.prov('ok'), self.prov('tav', kind='tavily')])
+        res = ask.web_search('胃脹氣 飲食', ['a.gov.tw'])
+        self.assertEqual([x['url'] for x in res], ['https://a.gov.tw/x'])  # 非 http(s) 的網址丟掉
+        self.assertEqual(HITS['last_body']['include_domains'], ['a.gov.tw'])
+        self.assertEqual(HITS['last_auth'], 'Bearer ' + FAKE_KEY)
+        self.assertNotIn('ok', HITS)  # 搜尋不會派給 AI
+        self.assertIn('回答：ok', self.run_cli())  # AI 問答不會派給搜尋服務
+        q = ask.queue_dir(); os.makedirs(q, exist_ok=True)
+        json.dump({'type': 'web', 'query': 'x'}, open(os.path.join(q, 'w1.json'), 'w', encoding='utf-8'))
+        self.assertEqual(ask.watch_once(), 1)
+        self.assertEqual(json.load(open(os.path.join(q, 'w1.answer.json'), encoding='utf-8'))[0]['url'], 'https://a.gov.tw/x')
+        self.assertFalse(os.path.exists(CANARY))
+        self.assertNotIn(FAKE_KEY, self.all_written())
 
     def test_https_only(self):
         os.environ.pop('AGENT_STAFF_TEST')

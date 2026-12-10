@@ -54,6 +54,20 @@
       "enabled": true,
       "country": "美國",
       "note": "2026-12-10 實測：免費方案開 Google 搜尋一律 429（額度為零）；2.5 系列回 404。先不開搜尋。"
+    },
+    {
+      "name": "tavily",
+      "kind": "tavily",
+      "base_url": "https://api.tavily.com",
+      "models": [],
+      "search": false,
+      "daily_limit": 30,
+      "data_policy": "搜尋服務（不是 AI 模型）；搜尋關鍵字會送到服務端",
+      "signup": "https://app.tavily.com",
+      "country": "美國",
+      "note": "免費方案每月 1,000 點、不用信用卡；每天上限設 30 次留緩衝",
+      "checked": "2026-12-11",
+      "enabled": true
     }
   ]
 }
