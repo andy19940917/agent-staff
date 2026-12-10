@@ -301,13 +301,14 @@ def watch_once():
             continue  # 題號不合格（例如含路徑、空白）就不處理
         path = os.path.join(q, name)
         tid = name[:-5]
+        print(f"{time.strftime('%H:%M:%S')} {tid}：處理中…", flush=True)  # 免費模型有時要等好幾分鐘，先讓人知道沒有卡住
         try:
             r = answer_task(path)
-            print(f"{time.strftime('%H:%M:%S')} {tid}：{r['provider']}／{r['model']}")
+            print(f"{time.strftime('%H:%M:%S')} {tid}：完成（{r['provider']}／{r['model']}）", flush=True)
         except SystemExit as e:  # 沒有來源可以回答、題目不合格
             with open(os.path.join(q, tid + '.error.txt'), 'w', encoding='utf-8') as f:
                 f.write(str(e) + '\n')
-            print(f"{time.strftime('%H:%M:%S')} {tid}：失敗（見 {tid}.error.txt）")
+            print(f"{time.strftime('%H:%M:%S')} {tid}：失敗（見 {tid}.error.txt）", flush=True)
         except (json.JSONDecodeError, OSError, ValueError) as e:
             with open(os.path.join(q, tid + '.error.txt'), 'w', encoding='utf-8') as f:
                 f.write(f'題目檔讀不了：{type(e).__name__}\n')
