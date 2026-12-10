@@ -14,13 +14,21 @@
   python3 ask.py 題目.md --out 答案.md --search    要上網查（只派給有搜尋功能的來源）
   python3 ask.py 題目.md --out 答案.md --provider groq
   python3 ask.py --status                          今天各來源用了多少
+  python3 ask.py --watch                           收件匣模式：常駐，自動回答 runs/queue/ 裡的題目（Ctrl+C 結束）
+
+收件匣（讓主管 agent 不用人工介入就能派工；金鑰仍只在本機鑰匙圈）：
+  題目：runs/queue/<題號>.json  {"prompt": "…", "search": false, "provider": null, "system": null}
+  回答：runs/queue/<題號>.answer.md；失敗：runs/queue/<題號>.error.txt；題目處理完移到 runs/queue/done/
+  題號只能用英數字、-、_（不合格的檔案不處理）。
 """
 import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -190,6 +198,60 @@ def render(r):
     return out
 
 
+def queue_dir():
+    return os.path.join(runs_dir(), 'queue')
+
+
+def answer_task(path):
+    """處理收件匣裡的一個題目檔。只寫同一個資料夾的 <題號>.answer.md／.error.txt，題目移到 done/。"""
+    q = queue_dir()
+    tid = os.path.basename(path)[:-5]
+    with open(path, encoding='utf-8') as f:
+        t = json.load(f)
+    prompt = str(t.get('prompt') or '')
+    if not prompt or len(prompt) > MAX_PROMPT:
+        raise SystemExit(f'題目是空的或太長（{len(prompt)} 字元）')
+    r = ask(prompt, str(t.get('system') or DEFAULT_SYSTEM), bool(t.get('search')), t.get('provider') or None)
+    with open(os.path.join(q, tid + '.answer.md'), 'w', encoding='utf-8') as f:
+        f.write(render(r))
+    return r
+
+
+def watch_once():
+    """掃一次收件匣；回傳處理了幾題。"""
+    q = queue_dir()
+    os.makedirs(os.path.join(q, 'done'), exist_ok=True)
+    n = 0
+    for name in sorted(os.listdir(q)):
+        if not name.endswith('.json') or not re.fullmatch(r'[A-Za-z0-9_\-]{1,80}\.json', name):
+            continue  # 題號不合格（例如含路徑、空白）就不處理
+        path = os.path.join(q, name)
+        tid = name[:-5]
+        try:
+            r = answer_task(path)
+            print(f"{time.strftime('%H:%M:%S')} {tid}：{r['provider']}／{r['model']}")
+        except SystemExit as e:  # 沒有來源可以回答、題目不合格
+            with open(os.path.join(q, tid + '.error.txt'), 'w', encoding='utf-8') as f:
+                f.write(str(e) + '\n')
+            print(f"{time.strftime('%H:%M:%S')} {tid}：失敗（見 {tid}.error.txt）")
+        except (json.JSONDecodeError, OSError, ValueError) as e:
+            with open(os.path.join(q, tid + '.error.txt'), 'w', encoding='utf-8') as f:
+                f.write(f'題目檔讀不了：{type(e).__name__}\n')
+        os.replace(path, os.path.join(q, 'done', name))
+        n += 1
+    return n
+
+
+def watch(interval=3):
+    print(f'收件匣模式：{queue_dir()}（Ctrl+C 結束）')
+    try:
+        while True:
+            if not watch_once():
+                time.sleep(interval)
+    except KeyboardInterrupt:
+        print('\n結束')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Agent 員工派工：只透過 API 問免費 AI 模型，回答存成文字檔。')
     ap.add_argument('prompt', nargs='?', help='題目檔（UTF-8 文字）')
@@ -198,7 +260,11 @@ def main(argv=None):
     ap.add_argument('--provider', help='只用指定的來源')
     ap.add_argument('--system', help='系統提示檔（不給就用預設：只用文字回答、附來源）')
     ap.add_argument('--status', action='store_true', help='顯示今天各來源的用量')
+    ap.add_argument('--watch', action='store_true', help='收件匣模式：常駐，自動回答 runs/queue/ 裡的題目')
     a = ap.parse_args(argv)
+    if a.watch:
+        load_providers()  # 先檢查設定
+        return watch()
     if a.status:
         day = load_usage()[today()]
         for p in load_providers():

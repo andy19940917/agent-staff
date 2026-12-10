@@ -139,6 +139,23 @@ class AskTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_cli()
 
+    def test_queue(self):
+        self.conf([self.prov('ok')])
+        q = ask.queue_dir(); os.makedirs(q)
+        json.dump({'prompt': '題目'}, open(os.path.join(q, 't1.json'), 'w', encoding='utf-8'))
+        json.dump({'prompt': '題目', 'provider': 'nokey'}, open(os.path.join(q, 't2.json'), 'w', encoding='utf-8'))
+        open(os.path.join(q, 'bad name.json'), 'w').write('{}')  # 題號不合格：不處理
+        open(os.path.join(q, 't3.json'), 'w').write('不是 JSON')
+        self.assertEqual(ask.watch_once(), 3)
+        self.assertIn(EVIL, open(os.path.join(q, 't1.answer.md'), encoding='utf-8').read())
+        self.assertTrue(os.path.exists(os.path.join(q, 't2.error.txt')))
+        self.assertTrue(os.path.exists(os.path.join(q, 't3.error.txt')))
+        self.assertTrue(os.path.exists(os.path.join(q, 'bad name.json')))
+        self.assertEqual(sorted(os.listdir(os.path.join(q, 'done'))), ['t1.json', 't2.json', 't3.json'])
+        self.assertFalse(os.path.exists(CANARY))
+        self.assertNotIn(FAKE_KEY, self.all_written())
+        self.assertEqual(ask.watch_once(), 0)
+
     def test_https_only(self):
         os.environ.pop('AGENT_STAFF_TEST')
         with self.assertRaises(SystemExit):
