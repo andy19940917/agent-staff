@@ -94,17 +94,17 @@
       "kind": "openai",
       "base_url": "https://integrate.api.nvidia.com/v1",
       "models": [
-        "openai/gpt-oss-120b",
-        "meta/llama-3.3-70b-instruct"
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "openai/gpt-oss-120b"
       ],
       "search": false,
       "daily_limit": 100,
       "data_policy": "NVIDIA API catalog 免費試用；只送公開資料",
       "signup": "https://build.nvidia.com",
       "country": "美國",
-      "note": "上限不公開；模型名稱用 --models nvidia 確認",
+      "note": "2026-12-11：新帳號要聯絡客服驗證才能產生金鑰（API Access Unavailable）。暫停；驗證後改 enabled=true。",
       "checked": "2026-12-11",
-      "enabled": true
+      "enabled": false
     },
     {
       "name": "cohere",
