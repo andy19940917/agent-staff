@@ -112,6 +112,14 @@ class AskTest(unittest.TestCase):
         self.assertEqual(HITS['busy'], 1, '額度用完的來源今天不該再打')
         self.assertEqual(HITS['ok'], 2)
 
+    def test_exhaustion_is_per_model_and_search(self):
+        self.conf([dict(self.prov('busy'), models=['m1', 'm2'], search=True), self.prov('ok')])
+        with self.assertRaises(SystemExit):
+            self.run_cli('--search')            # busy 的 m1、m2 開搜尋都 429
+        self.assertEqual(HITS['busy'], 2)
+        self.assertIn('回答：ok', self.run_cli())  # 不開搜尋：busy 還沒用完，再試一次（假伺服器仍回 429）才換 ok
+        self.assertEqual(HITS['busy'], 4)
+
     def test_error_tries_next_and_hides_body(self):
         self.conf([self.prov('broken'), self.prov('ok')])
         self.assertIn('回答：ok', self.run_cli())

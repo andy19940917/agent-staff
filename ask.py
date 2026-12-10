@@ -171,20 +171,25 @@ def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None):
             continue
         if search and not p.get('search'):
             continue
-        u = day.setdefault(p['name'], {'count': 0, 'exhausted': False})
-        if u['exhausted'] or u['count'] >= p.get('daily_limit', 10 ** 9):
-            tried.append(f"{p['name']}：今天額度已用完"); continue
+        u = day.setdefault(p['name'], {'count': 0, 'exhausted': []})
+        if not isinstance(u.get('exhausted'), list):
+            u['exhausted'] = []  # 舊格式（整個來源一個開關）
+        if u['count'] >= p.get('daily_limit', 10 ** 9):
+            tried.append(f"{p['name']}：今天達到上限 {p['daily_limit']} 次"); continue
         key = get_key(p['name'])
         if not key:
             tried.append(f"{p['name']}：沒有金鑰（見 docs/金鑰設定.md）"); continue
         for model in p['models']:
+            tag = model + ('|搜尋' if search else '')  # 額度用完分開記：同一個模型開不開搜尋，額度常常不同
+            if tag in u['exhausted']:
+                tried.append(f"{p['name']}/{tag}：今天額度已用完"); continue
             u['count'] += 1
             try:
                 text, src = CALL[p.get('kind', 'openai')](p, model, key, system, prompt, search)
             except Exhausted:
-                u['exhausted'] = True
+                u['exhausted'].append(tag)
                 log({'provider': p['name'], 'model': model, 'search': search, 'status': 'exhausted'})
-                tried.append(f"{p['name']}/{model}：額度用完"); break
+                tried.append(f"{p['name']}/{tag}：額度用完"); continue
             except Failed as e:
                 log({'provider': p['name'], 'model': model, 'search': search, 'status': 'failed', 'error': str(e)})
                 tried.append(f"{p['name']}/{model}：{e}"); continue
@@ -301,8 +306,9 @@ def main(argv=None):
     if a.status:
         day = load_usage()[today()]
         for p in load_providers():
-            u = day.get(p['name'], {'count': 0, 'exhausted': False})
-            print(f"{p['name']:12} 今天 {u['count']:4} 次／上限 {p.get('daily_limit', '不限')}{'（額度用完）' if u['exhausted'] else ''}"
+            u = day.get(p['name'], {'count': 0, 'exhausted': []})
+            ex = u['exhausted'] if isinstance(u.get('exhausted'), list) else []
+            print(f"{p['name']:12} 今天 {u['count']:4} 次／上限 {p.get('daily_limit', '不限')}{'（額度用完：' + '、'.join(ex) + '）' if ex else ''}"
                   f"{'' if get_key(p['name']) else '（沒有金鑰）'}")
         return
     if not a.prompt or not a.out:
