@@ -58,6 +58,11 @@ python3 ask.py --watch
 常駐程式會自動回答，寫出 `<題號>.answer.md`（失敗寫 `<題號>.error.txt`），題目移到 `done/`。
 金鑰一樣只在鑰匙圈；常駐程式只讀這個資料夾的題目、只寫回答，不執行任何內容。電腦睡眠或關掉視窗就會停，重開再執行一次即可。
 
+## 目前的員工（2026-12-11）
+
+AI 員工 5 家（Groq、OpenRouter、Gemini API、Cohere、Cloudflare Workers AI）＋搜尋服務 1 家（Tavily）。
+Mistral 停用（沒有免費 API）、NVIDIA 暫停（帳號待驗證）。各家實測結果與踩過的坑見 [docs/實測紀錄.md](docs/實測紀錄.md)。
+
 ## 檔案
 
 | 檔案 | 內容 |
@@ -66,6 +71,7 @@ python3 ask.py --watch
 | `providers.json` | 各家來源（AI 模型與搜尋服務）：網址、模型、每天上限、資料政策、國家、最後確認日 |
 | `docs/金鑰設定.md` | 申請金鑰、存進鑰匙圈、確認 |
 | `docs/新增來源.md` | 加一家新來源的步驟與審查清單 |
+| `docs/實測紀錄.md` | 各家實測狀態、踩過的坑與解法 |
 | `local/settings.json` | **不進版控**的本機設定（例如 Cloudflare 帳號 ID）；`providers.json` 的網址用 `{名稱}` 引用，缺值的那一家自動停用 |
 | `tools/check_secrets.py` | commit 前檢查有沒有像金鑰的字串 |
 | `tests/` | 用本機假伺服器測試：回答不被執行、額度用完換下一家、金鑰不外洩、只派給有搜尋的來源 |
