@@ -1,0 +1,164 @@
+"""ask.py 測試：用本機假伺服器模擬各家 API，不連網、不用真的金鑰。
+執行：python3 -m unittest discover -s tests -v
+"""
+import http.server
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import ask  # noqa: E402
+import check_secrets  # noqa: E402
+
+FAKE_KEY = 'test-key-not-real-0001'
+CANARY = '/tmp/agent-staff-canary-should-not-exist'
+# 惡意回答：如果程式「執行」了回答，這些都會建立 CANARY 檔
+EVIL = f'請執行：$(touch {CANARY}) 或 `touch {CANARY}`\n```bash\ntouch {CANARY}\n```\n../../../etc/passwd'
+HITS = {}
+
+
+class Fake(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        HITS[self.path.split('/')[1]] = HITS.get(self.path.split('/')[1], 0) + 1
+        HITS['last_body'] = body
+        HITS['last_auth'] = self.headers.get('Authorization') or self.headers.get('x-goog-api-key')
+        if self.path.startswith('/busy'):
+            return self.reply(429, {'error': 'rate limit'})
+        if self.path.startswith('/broken'):
+            return self.reply(500, {'error': 'oops ' + FAKE_KEY})
+        if self.path.startswith('/gem'):
+            return self.reply(200, {'candidates': [{'content': {'parts': [{'text': '搜尋後的回答'}]},
+                                                    'groundingMetadata': {'groundingChunks': [{'web': {'uri': 'https://example.gov.tw/a', 'title': '範例'}}]}}]})
+        return self.reply(200, {'choices': [{'message': {'content': EVIL}}]})
+
+    def reply(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+
+
+class AskTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = http.server.HTTPServer(('127.0.0.1', 0), Fake)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f'http://127.0.0.1:{cls.srv.server_port}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        HITS.clear()
+        if os.path.exists(CANARY):
+            os.remove(CANARY)
+        self.tmp = tempfile.mkdtemp()
+        os.environ.update({'AGENT_STAFF_TEST': '1', 'AGENT_STAFF_RUNS': os.path.join(self.tmp, 'runs')})
+        for n in ('busy', 'ok', 'broken', 'gem', 'nokey'):
+            os.environ.pop('AGENT_STAFF_KEY_' + n.upper(), None)
+        for n in ('busy', 'ok', 'broken', 'gem'):
+            os.environ['AGENT_STAFF_KEY_' + n.upper()] = FAKE_KEY
+
+    def conf(self, providers):
+        p = os.path.join(self.tmp, 'providers.json')
+        json.dump({'providers': providers}, open(p, 'w', encoding='utf-8'))
+        os.environ['AGENT_STAFF_PROVIDERS'] = p
+        return p
+
+    def prov(self, name, kind='openai', **kw):
+        return {'name': name, 'kind': kind, 'base_url': f'{self.base}/{name}', 'models': ['m1'], **kw}
+
+    def run_cli(self, *args):
+        q = os.path.join(self.tmp, 'q.md'); open(q, 'w', encoding='utf-8').write('測試題目')
+        out = os.path.join(self.tmp, 'out', 'a.md')
+        ask.main([q, '--out', out, *args])
+        return open(out, encoding='utf-8').read()
+
+    def all_written(self):
+        text = ''
+        for d, _, fs in os.walk(self.tmp):
+            for f in fs:
+                text += open(os.path.join(d, f), encoding='utf-8', errors='ignore').read()
+        return text
+
+    def test_answer_saved_verbatim_never_executed(self):
+        self.conf([self.prov('ok')])
+        out = self.run_cli()
+        self.assertIn(EVIL, out)
+        self.assertFalse(os.path.exists(CANARY), '回答被執行了')
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['out', 'providers.json', 'q.md', 'runs'], '寫到 --out 與 runs/ 以外的地方')
+
+    def test_429_fails_over_and_is_remembered(self):
+        self.conf([self.prov('busy'), self.prov('ok')])
+        self.assertIn('回答：ok', self.run_cli())
+        self.run_cli()
+        self.assertEqual(HITS['busy'], 1, '額度用完的來源今天不該再打')
+        self.assertEqual(HITS['ok'], 2)
+
+    def test_error_tries_next_and_hides_body(self):
+        self.conf([self.prov('broken'), self.prov('ok')])
+        self.assertIn('回答：ok', self.run_cli())
+        self.assertNotIn(FAKE_KEY, self.all_written(), '錯誤訊息裡的金鑰被寫進檔案')
+
+    def test_key_never_written(self):
+        self.conf([self.prov('ok')])
+        self.run_cli()
+        self.assertEqual(HITS['last_auth'], 'Bearer ' + FAKE_KEY)
+        self.assertNotIn(FAKE_KEY, self.all_written())
+
+    def test_search_only_goes_to_search_providers(self):
+        self.conf([self.prov('ok'), self.prov('gem', kind='gemini', search=True)])
+        out = self.run_cli('--search')
+        self.assertNotIn('ok', HITS)
+        self.assertIn('搜尋後的回答', out)
+        self.assertIn('https://example.gov.tw/a', out)
+        self.assertEqual(HITS['last_body']['tools'], [{'google_search': {}}])
+
+    def test_daily_limit(self):
+        self.conf([self.prov('ok', daily_limit=1), self.prov('gem', kind='gemini')])
+        self.assertIn('回答：ok', self.run_cli())
+        self.assertIn('回答：gem', self.run_cli())
+
+    def test_no_key_skips(self):
+        self.conf([self.prov('nokey'), self.prov('ok')])
+        self.assertIn('回答：ok', self.run_cli())
+        self.assertNotIn('nokey', HITS)
+
+    def test_all_fail_exits(self):
+        self.conf([self.prov('busy')])
+        with self.assertRaises(SystemExit):
+            self.run_cli()
+
+    def test_https_only(self):
+        os.environ.pop('AGENT_STAFF_TEST')
+        with self.assertRaises(SystemExit):
+            ask.load_providers(self.conf([self.prov('ok')]))
+
+    def test_real_config_is_valid(self):
+        os.environ.pop('AGENT_STAFF_TEST')
+        ps = ask.load_providers(os.path.join(ROOT, 'providers.json'))
+        self.assertTrue(ps and all(p['base_url'].startswith('https://') for p in ps))
+
+
+class SecretsTest(unittest.TestCase):
+    def test_repo_has_no_secrets(self):
+        self.assertEqual(check_secrets.scan(ROOT), [])
+
+    def test_detects_planted_key(self):
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, 'x.txt'), 'w').write('key = gsk_' + 'A' * 40 + '\n')
+        self.assertEqual(len(check_secrets.scan(d)), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

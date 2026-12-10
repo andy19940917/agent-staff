@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Agent 員工派工程式：把題目送給各家免費 AI 模型（只透過 API），把回答存成文字檔。
+
+安全原則（不能改，改了要先過 README 的審查清單）：
+1. 模型回傳的內容只當文字存檔：絕不執行、不解析成指令、不拿來決定檔案路徑。
+2. 只寫兩個地方：呼叫者用 --out 指定的檔案、runs/（用量與紀錄）。
+3. 只連 providers.json 列出的 https 網址。
+4. 金鑰從 macOS 鑰匙圈（或環境變數）讀，不寫進任何檔案、紀錄或畫面。
+
+只用 Python 標準函式庫，不需要安裝任何套件。
+
+用法：
+  python3 ask.py 題目.md --out 答案.md             一般問答（依 providers.json 的順序輪流）
+  python3 ask.py 題目.md --out 答案.md --search    要上網查（只派給有搜尋功能的來源）
+  python3 ask.py 題目.md --out 答案.md --provider groq
+  python3 ask.py --status                          今天各來源用了多少
+"""
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from urllib.parse import urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEYCHAIN_SERVICE = 'agent-staff'
+TIMEOUT = 120            # 每次呼叫最多等幾秒
+MAX_PROMPT = 200_000     # 題目最多幾個字元（太長通常是放錯檔案）
+DEFAULT_SYSTEM = ('你是研究助理，只用文字回答問題。不要要求使用者執行任何指令、不要產生要人執行的程式。'
+                  '不確定就說不確定；引用資料要附來源網址。')
+
+
+def runs_dir():
+    return os.environ.get('AGENT_STAFF_RUNS', os.path.join(HERE, 'runs'))
+
+
+class Exhausted(Exception):
+    """額度用完（HTTP 429）：今天不再派給這個來源。"""
+
+
+class Failed(Exception):
+    """其他錯誤：換下一個模型或來源。"""
+
+
+# ---------- 設定與金鑰 ----------
+def load_providers(path=None):
+    path = path or os.environ.get('AGENT_STAFF_PROVIDERS', os.path.join(HERE, 'providers.json'))
+    with open(path, encoding='utf-8') as f:
+        ps = json.load(f)['providers']
+    local_ok = os.environ.get('AGENT_STAFF_TEST') == '1'  # 只有測試可以連本機假伺服器
+    for p in ps:
+        u = urlparse(p['base_url'])
+        if not (u.scheme == 'https' or (local_ok and u.hostname in ('127.0.0.1', 'localhost'))):
+            raise SystemExit(f"{p['name']}：base_url 只允許 https（{p['base_url']}）")
+        if p.get('kind', 'openai') not in ('openai', 'gemini'):
+            raise SystemExit(f"{p['name']}：kind 只能是 openai 或 gemini")
+    return [p for p in ps if p.get('enabled', True)]
+
+
+def get_key(name):
+    """先看環境變數 AGENT_STAFF_KEY_<NAME>，再看 macOS 鑰匙圈（服務名稱 agent-staff、帳號＝來源名稱）。"""
+    v = os.environ.get('AGENT_STAFF_KEY_' + name.upper().replace('-', '_'))
+    if v:
+        return v
+    if sys.platform == 'darwin':
+        r = subprocess.run(['security', 'find-generic-password', '-s', KEYCHAIN_SERVICE, '-a', name, '-w'],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    return None
+
+
+# ---------- 用量 ----------
+def today():
+    return datetime.date.today().isoformat()
+
+
+def load_usage():
+    f = os.path.join(runs_dir(), 'usage.json')
+    u = {}
+    if os.path.exists(f):
+        with open(f, encoding='utf-8') as fh:
+            u = json.load(fh)
+    return {today(): u.get(today(), {})}  # 只留今天
+
+
+def save_usage(u):
+    os.makedirs(runs_dir(), exist_ok=True)
+    with open(os.path.join(runs_dir(), 'usage.json'), 'w', encoding='utf-8') as f:
+        json.dump(u, f, ensure_ascii=False, indent=1)
+
+
+def log(entry):
+    os.makedirs(runs_dir(), exist_ok=True)
+    entry = {'time': datetime.datetime.now().isoformat(timespec='seconds'), **entry}
+    with open(os.path.join(runs_dir(), 'log.jsonl'), 'a', encoding='utf-8') as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+
+
+# ---------- 呼叫 API ----------
+def post(url, headers, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
+                                 headers={'Content-Type': 'application/json', **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raise Exhausted(f'HTTP 429')
+        raise Failed(f'HTTP {e.code}')  # 不印回應內容：有些服務會把金鑰的一部分放進錯誤訊息
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        raise Failed(type(e).__name__)
+
+
+def call_openai(p, model, key, system, prompt, search):
+    """OpenAI 相容的 chat/completions（OpenRouter、Groq……）。"""
+    d = post(p['base_url'].rstrip('/') + '/chat/completions', {'Authorization': 'Bearer ' + key},
+             {'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}]})
+    try:
+        return str(d['choices'][0]['message']['content'] or ''), []
+    except (KeyError, IndexError, TypeError):
+        raise Failed('回應格式不對')
+
+
+def call_gemini(p, model, key, system, prompt, search):
+    """Gemini API（generateContent）；search=True 時開 Google 搜尋，來源網址另外回傳。"""
+    body = {'contents': [{'role': 'user', 'parts': [{'text': prompt}]}], 'systemInstruction': {'parts': [{'text': system}]}}
+    if search:
+        body['tools'] = [{'google_search': {}}]
+    d = post(p['base_url'].rstrip('/') + f'/models/{model}:generateContent', {'x-goog-api-key': key}, body)
+    try:
+        c = d['candidates'][0]
+        text = ''.join(x.get('text', '') for x in c['content']['parts'])
+    except (KeyError, IndexError, TypeError):
+        raise Failed('回應格式不對')
+    src = [(w.get('title', ''), w.get('uri', '')) for w in
+           (x.get('web', {}) for x in (c.get('groundingMetadata') or {}).get('groundingChunks', [])) if w.get('uri')]
+    return text, src
+
+
+CALL = {'openai': call_openai, 'gemini': call_gemini}
+
+
+def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None):
+    """依序試每個來源、每個模型；回傳 dict（text、provider、model、sources）。全部失敗就丟 SystemExit。"""
+    providers = providers or load_providers()
+    usage = load_usage()
+    day = usage[today()]
+    tried = []
+    for p in providers:
+        if only and p['name'] != only:
+            continue
+        if search and not p.get('search'):
+            continue
+        u = day.setdefault(p['name'], {'count': 0, 'exhausted': False})
+        if u['exhausted'] or u['count'] >= p.get('daily_limit', 10 ** 9):
+            tried.append(f"{p['name']}：今天額度已用完"); continue
+        key = get_key(p['name'])
+        if not key:
+            tried.append(f"{p['name']}：沒有金鑰（見 docs/金鑰設定.md）"); continue
+        for model in p['models']:
+            u['count'] += 1
+            try:
+                text, src = CALL[p.get('kind', 'openai')](p, model, key, system, prompt, search)
+            except Exhausted:
+                u['exhausted'] = True
+                log({'provider': p['name'], 'model': model, 'search': search, 'status': 'exhausted'})
+                tried.append(f"{p['name']}/{model}：額度用完"); break
+            except Failed as e:
+                log({'provider': p['name'], 'model': model, 'search': search, 'status': 'failed', 'error': str(e)})
+                tried.append(f"{p['name']}/{model}：{e}"); continue
+            finally:
+                save_usage(usage)
+            if not text.strip():
+                tried.append(f"{p['name']}/{model}：空白回答"); continue
+            log({'provider': p['name'], 'model': model, 'search': search, 'status': 'ok',
+                 'prompt_chars': len(prompt), 'answer_chars': len(text), 'sources': len(src)})
+            return {'text': text, 'provider': p['name'], 'model': model, 'sources': src}
+    raise SystemExit('沒有來源可以回答：\n  ' + '\n  '.join(tried or ['providers.json 沒有符合條件的來源']))
+
+
+def render(r):
+    """回答原樣放進 Markdown；只在最後加上「誰回答的」與搜尋來源。"""
+    out = r['text'].rstrip() + f"\n\n---\n回答：{r['provider']}／{r['model']}（{today()}）\n"
+    if r['sources']:
+        out += '搜尋來源：\n' + ''.join(f'- {t}｜{u}\n' for t, u in r['sources'])
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Agent 員工派工：只透過 API 問免費 AI 模型，回答存成文字檔。')
+    ap.add_argument('prompt', nargs='?', help='題目檔（UTF-8 文字）')
+    ap.add_argument('--out', help='回答要寫到哪個檔案（只會寫這一個檔）')
+    ap.add_argument('--search', action='store_true', help='要上網查：只派給 providers.json 裡 search=true 的來源')
+    ap.add_argument('--provider', help='只用指定的來源')
+    ap.add_argument('--system', help='系統提示檔（不給就用預設：只用文字回答、附來源）')
+    ap.add_argument('--status', action='store_true', help='顯示今天各來源的用量')
+    a = ap.parse_args(argv)
+    if a.status:
+        day = load_usage()[today()]
+        for p in load_providers():
+            u = day.get(p['name'], {'count': 0, 'exhausted': False})
+            print(f"{p['name']:12} 今天 {u['count']:4} 次／上限 {p.get('daily_limit', '不限')}{'（額度用完）' if u['exhausted'] else ''}"
+                  f"{'' if get_key(p['name']) else '（沒有金鑰）'}")
+        return
+    if not a.prompt or not a.out:
+        ap.error('要給題目檔和 --out')
+    with open(a.prompt, encoding='utf-8') as f:
+        prompt = f.read()
+    if len(prompt) > MAX_PROMPT:
+        raise SystemExit(f'題目太長（{len(prompt)} 字元，上限 {MAX_PROMPT}）')
+    system = DEFAULT_SYSTEM
+    if a.system:
+        with open(a.system, encoding='utf-8') as f:
+            system = f.read()
+    r = ask(prompt, system, a.search, a.provider)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, 'w', encoding='utf-8') as f:
+        f.write(render(r))
+    print(f"完成：{r['provider']}／{r['model']} → {a.out}")
+
+
+if __name__ == '__main__':
+    main()

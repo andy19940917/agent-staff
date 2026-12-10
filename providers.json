@@ -1,0 +1,41 @@
+{
+  "_說明": "各家免費來源。依順序派工，額度用完或失敗就換下一家。模型名稱、上限常常改，checked 是最後確認日；改之前先看各家官方文件。金鑰不放這裡，見 docs/金鑰設定.md。",
+  "providers": [
+    {
+      "name": "groq",
+      "kind": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "models": ["openai/gpt-oss-120b"],
+      "search": false,
+      "daily_limit": 900,
+      "data_policy": "免費方案；使用前看條款是否拿輸入訓練",
+      "signup": "https://console.groq.com/keys",
+      "checked": "2026-12-10",
+      "enabled": true
+    },
+    {
+      "name": "openrouter",
+      "kind": "openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "models": ["openrouter/free"],
+      "search": false,
+      "daily_limit": 45,
+      "data_policy": "免費模型由各家提供，部分會拿輸入訓練；只送公開資料",
+      "signup": "https://openrouter.ai/settings/keys",
+      "checked": "2026-12-10",
+      "enabled": true
+    },
+    {
+      "name": "gemini",
+      "kind": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "models": ["gemini-2.5-flash-lite"],
+      "search": true,
+      "daily_limit": 18,
+      "data_policy": "免費方案的輸入可能用於改進產品；只送公開資料",
+      "signup": "https://aistudio.google.com/apikey",
+      "checked": "2026-12-10",
+      "enabled": true
+    }
+  ]
+}
