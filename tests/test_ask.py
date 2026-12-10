@@ -32,6 +32,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
         HITS[self.path.split('/')[1]] = HITS.get(self.path.split('/')[1], 0) + 1
         HITS['last_body'] = body
         HITS['last_auth'] = self.headers.get('Authorization') or self.headers.get('x-goog-api-key')
+        HITS['last_ua'] = self.headers.get('User-Agent')
         if self.path.startswith('/busy'):
             return self.reply(429, {'error': 'rate limit'})
         if self.path.startswith('/broken'):
@@ -40,6 +41,12 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply(200, {'candidates': [{'content': {'parts': [{'text': '搜尋後的回答'}]},
                                                     'groundingMetadata': {'groundingChunks': [{'web': {'uri': 'https://example.gov.tw/a', 'title': '範例'}}]}}]})
         return self.reply(200, {'choices': [{'message': {'content': EVIL}}]})
+
+    def do_GET(self):
+        if self.path.startswith('/gem'):
+            return self.reply(200, {'models': [{'name': 'models/g-new', 'supportedGenerationMethods': ['generateContent']},
+                                               {'name': 'models/embed', 'supportedGenerationMethods': ['embedContent']}]})
+        return self.reply(200, {'data': [{'id': 'm-a'}, {'id': 'm-b'}]})
 
     def reply(self, code, obj):
         b = json.dumps(obj).encode()
@@ -114,6 +121,7 @@ class AskTest(unittest.TestCase):
         self.conf([self.prov('ok')])
         self.run_cli()
         self.assertEqual(HITS['last_auth'], 'Bearer ' + FAKE_KEY)
+        self.assertEqual(HITS['last_ua'], ask.USER_AGENT)
         self.assertNotIn(FAKE_KEY, self.all_written())
 
     def test_search_only_goes_to_search_providers(self):
@@ -155,6 +163,12 @@ class AskTest(unittest.TestCase):
         self.assertFalse(os.path.exists(CANARY))
         self.assertNotIn(FAKE_KEY, self.all_written())
         self.assertEqual(ask.watch_once(), 0)
+
+    def test_list_models(self):
+        self.conf([self.prov('ok'), self.prov('gem', kind='gemini')])
+        ps = {p['name']: p for p in ask.load_providers()}
+        self.assertEqual(ask.list_models(ps['ok'], FAKE_KEY), ['m-a', 'm-b'])
+        self.assertEqual(ask.list_models(ps['gem'], FAKE_KEY), ['g-new'])
 
     def test_https_only(self):
         os.environ.pop('AGENT_STAFF_TEST')

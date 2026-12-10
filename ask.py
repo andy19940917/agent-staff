@@ -36,6 +36,7 @@ from urllib.parse import urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEYCHAIN_SERVICE = 'agent-staff'
 TIMEOUT = 120            # 每次呼叫最多等幾秒
+USER_AGENT = 'agent-staff/1.0'  # 有些服務前面的防火牆會擋 Python 預設的 User-Agent（例如 Groq 回 403）
 MAX_PROMPT = 200_000     # 題目最多幾個字元（太長通常是放錯檔案）
 DEFAULT_SYSTEM = ('你是研究助理，只用文字回答問題。不要要求使用者執行任何指令、不要產生要人執行的程式。'
                   '不確定就說不確定；引用資料要附來源網址。')
@@ -110,15 +111,22 @@ def log(entry):
 
 # ---------- 呼叫 API ----------
 def post(url, headers, body):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
-                                 headers={'Content-Type': 'application/json', **headers})
+    return request(url, headers, body)
+
+
+def request(url, headers, body=None):
+    """body=None 用 GET（查模型清單），否則 POST JSON。"""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method='GET' if body is None else 'POST',
+                                 headers={'Content-Type': 'application/json', 'User-Agent': USER_AGENT, **headers})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         if e.code == 429:
             raise Exhausted(f'HTTP 429')
-        raise Failed(f'HTTP {e.code}')  # 不印回應內容：有些服務會把金鑰的一部分放進錯誤訊息
+        hint = {401: '金鑰不對', 403: '被拒絕（金鑰權限、地區或防火牆）', 404: '找不到（模型名稱可能已改，用 --models 查）'}.get(e.code, '')
+        raise Failed(f'HTTP {e.code}' + (f' {hint}' if hint else ''))  # 不印回應內容：有些服務會把金鑰的一部分放進錯誤訊息
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         raise Failed(type(e).__name__)
 
@@ -188,6 +196,20 @@ def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None):
                  'prompt_chars': len(prompt), 'answer_chars': len(text), 'sources': len(src)})
             return {'text': text, 'provider': p['name'], 'model': model, 'sources': src}
     raise SystemExit('沒有來源可以回答：\n  ' + '\n  '.join(tried or ['providers.json 沒有符合條件的來源']))
+
+
+def list_models(p, key):
+    """問來源目前有哪些模型（只回傳名稱）。"""
+    base = p['base_url'].rstrip('/')
+    if p.get('kind') == 'gemini':
+        d = request(base + '/models?pageSize=200', {'x-goog-api-key': key})
+        return sorted(m['name'].split('/', 1)[-1] for m in d.get('models', [])
+                      if 'generateContent' in m.get('supportedGenerationMethods', []))
+    d = request(base + '/models', {'Authorization': 'Bearer ' + key})
+    ids = [m.get('id', '') for m in d.get('data', [])]
+    if p['name'] == 'openrouter':
+        ids = [i for i in ids if i.endswith(':free') or i == 'openrouter/free']  # 只列免費的
+    return sorted(i for i in ids if i)
 
 
 def render(r):
@@ -261,7 +283,18 @@ def main(argv=None):
     ap.add_argument('--system', help='系統提示檔（不給就用預設：只用文字回答、附來源）')
     ap.add_argument('--status', action='store_true', help='顯示今天各來源的用量')
     ap.add_argument('--watch', action='store_true', help='收件匣模式：常駐，自動回答 runs/queue/ 裡的題目')
+    ap.add_argument('--models', metavar='來源', help='列出這個來源目前可以用的模型（OpenRouter 只列免費的）')
     a = ap.parse_args(argv)
+    if a.models:
+        p = next((x for x in load_providers() if x['name'] == a.models), None)
+        key = p and get_key(p['name'])
+        if not key:
+            raise SystemExit('沒有這個來源或沒有金鑰')
+        try:
+            print('\n'.join(list_models(p, key)))
+        except (Failed, Exhausted) as e:
+            raise SystemExit(f"{p['name']}：{e}")
+        return
     if a.watch:
         load_providers()  # 先檢查設定
         return watch()
