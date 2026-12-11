@@ -53,8 +53,8 @@ def runs_dir():
     return os.environ.get('AGENT_STAFF_RUNS', os.path.join(HERE, 'runs'))
 
 
-COOLDOWN = 90   # 被 429 擋下後，這個模型先休息幾秒
-STRIKES = 6     # 同一天被擋幾次才當作今天額度用完
+COOLDOWN = 180  # 被 429 擋下後，這個模型先休息幾秒（題目長時 Groq 每分鐘 token 上限很容易碰到，2026-12-11 由 90 拉長）
+STRIKES = 10    # 同一天被擋幾次才當作今天額度用完（2026-12-11 由 6 放寬）
 
 
 # 任務等級 → 可以接的信任等級（docs/分級制度.md）

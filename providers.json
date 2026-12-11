@@ -97,7 +97,7 @@
         "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
       ],
       "search": false,
-      "daily_limit": 60,
+      "daily_limit": 150,
       "data_policy": "Workers AI；帳號 ID 放 local/settings.json（不進版控）",
       "signup": "https://dash.cloudflare.com （AI → Workers AI → REST API）",
       "country": "美國",
