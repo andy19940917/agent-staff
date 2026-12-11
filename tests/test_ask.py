@@ -37,6 +37,8 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply(429, {'error': 'rate limit'})
         if self.path.startswith('/broken'):
             return self.reply(500, {'error': 'oops ' + FAKE_KEY})
+        if self.path.startswith('/cut'):
+            return self.reply(200, {'choices': [{'message': {'content': '寫到一半'}, 'finish_reason': 'length'}]})
         if self.path.startswith('/tav'):
             return self.reply(200, {'results': [{'title': 'T', 'url': 'https://a.gov.tw/x', 'content': EVIL},
                                                 {'title': 'bad', 'url': 'file:///etc/passwd', 'content': ''}]})
@@ -100,6 +102,16 @@ class AskTest(unittest.TestCase):
             for f in fs:
                 text += open(os.path.join(d, f), encoding='utf-8', errors='ignore').read()
         return text
+
+    def test_truncated_answer_fails_over_and_max_tokens_sent(self):
+        os.environ['AGENT_STAFF_KEY_CUT'] = FAKE_KEY
+        self.conf([self.prov('cut', max_tokens=4096), self.prov('ok')])
+        out = self.run_cli()
+        self.assertIn('回答：ok', out)
+        self.assertNotIn('寫到一半', out)
+        self.conf([self.prov('ok', max_tokens=4096)])
+        self.run_cli()
+        self.assertEqual(HITS['last_body'].get('max_tokens'), 4096)
 
     def test_level_picks_trusted_providers(self):
         self.conf([self.prov('busy', trust='C'), self.prov('broken', trust='B'), self.prov('ok', trust='A')])

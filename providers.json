@@ -97,7 +97,8 @@
       "checked": "2026-12-11",
       "enabled": true,
       "trust": "A",
-      "trust_reason": "官方聲明不拿輸入訓練"
+      "trust_reason": "官方聲明不拿輸入訓練",
+      "max_tokens": 4096
     },
     {
       "name": "nvidia",

@@ -175,12 +175,18 @@ def request(url, headers, body=None):
 
 def call_openai(p, model, key, system, prompt, search):
     """OpenAI 相容的 chat/completions（OpenRouter、Groq……）。"""
-    d = post(p['base_url'].rstrip('/') + '/chat/completions', {'Authorization': 'Bearer ' + key},
-             {'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}]})
+    body = {'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}]}
+    if p.get('max_tokens'):  # 有些來源預設回答很短（例如 Cloudflare），要明確給上限
+        body['max_tokens'] = int(p['max_tokens'])
+    d = post(p['base_url'].rstrip('/') + '/chat/completions', {'Authorization': 'Bearer ' + key}, body)
     try:
-        return str(d['choices'][0]['message']['content'] or ''), []
+        c = d['choices'][0]
+        text = str(c['message']['content'] or '')
     except (KeyError, IndexError, TypeError):
         raise Failed('回應格式不對')
+    if c.get('finish_reason') == 'length':  # 回答被截斷：當成失敗，換下一個模型，不交出半截的答案
+        raise Failed('回答太長被截斷')
+    return text, []
 
 
 def call_gemini(p, model, key, system, prompt, search):
