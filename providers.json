@@ -1,5 +1,5 @@
 {
-  "_說明": "各家免費來源。依順序派工，額度用完或失敗就換下一家。模型名稱、上限常常改，checked 是最後確認日；改之前先看各家官方文件。金鑰不放這裡，見 docs/金鑰設定.md。 模型清單用 python3 ask.py --models <來源> 查。 trust 是信任等級（A／B／C），決定能接哪些等級的任務，見 docs/分級制度.md；沒寫 trust 的來源當作 C。",
+  "_說明": "各家免費來源。依順序派工，額度用完或失敗就換下一家。模型名稱、上限常常改，checked 是最後確認日；改之前先看各家官方文件。金鑰不放這裡，見 docs/金鑰設定.md。 模型清單用 python3 ask.py --models <來源> 查。 trust 是信任等級（A／B／C），決定能接哪些等級的任務，見 docs/分級制度.md；沒寫 trust 的來源當作 C。 use 是條款允許的用途：commercial（可商業使用）或 noncommercial（只能非商業／學術用途），見 docs/分級制度.md 第六節。",
   "providers": [
     {
       "name": "groq",
@@ -19,7 +19,9 @@
       "country": "美國",
       "note": "服務在美國；qwen 系列是中國阿里巴巴開發的開源模型，但由 Groq 在美國執行，資料不送到中國",
       "trust": "A",
-      "trust_reason": "官方條款不拿輸入訓練"
+      "trust_reason": "官方條款不拿輸入訓練",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "openrouter",
@@ -39,7 +41,9 @@
       "country": "美國",
       "note": "服務在美國；免費模型由各家供應，選模型時排除中國的服務商",
       "trust": "B",
-      "trust_reason": "轉接平台，免費模型由各家供應，部分會拿輸入訓練"
+      "trust_reason": "轉接平台，免費模型由各家供應，部分會拿輸入訓練",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "gemini",
@@ -59,7 +63,9 @@
       "country": "美國",
       "note": "2026-12-10 實測：免費方案開 Google 搜尋一律 429（額度為零）；2.5 系列回 404。先不開搜尋。",
       "trust": "B",
-      "trust_reason": "免費方案的輸入可能用於改進產品"
+      "trust_reason": "免費方案的輸入可能用於改進產品",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "mistral",
@@ -78,7 +84,9 @@
       "checked": "2026-12-11",
       "enabled": false,
       "trust": "A",
-      "trust_reason": "歐盟 GDPR"
+      "trust_reason": "歐盟 GDPR",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "cloudflare",
@@ -98,7 +106,9 @@
       "enabled": true,
       "trust": "A",
       "trust_reason": "官方聲明不拿輸入訓練",
-      "max_tokens": 4096
+      "max_tokens": 4096,
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "nvidia",
@@ -117,7 +127,9 @@
       "checked": "2026-12-11",
       "enabled": false,
       "trust": "A",
-      "trust_reason": "官方聲明不拿輸入訓練"
+      "trust_reason": "官方聲明不拿輸入訓練",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     },
     {
       "name": "cohere",
@@ -135,7 +147,9 @@
       "checked": "2026-12-11",
       "enabled": true,
       "trust": "A",
-      "trust_reason": "加拿大，企業級合規"
+      "trust_reason": "加拿大，企業級合規",
+      "use": "noncommercial",
+      "use_reason": "試用金鑰條款：不可用於正式上線或商業用途（cohere.com/pricing，2026-12-11 查證）"
     },
     {
       "name": "tavily",
@@ -151,7 +165,9 @@
       "checked": "2026-12-11",
       "enabled": true,
       "trust": "A",
-      "trust_reason": "只收搜尋關鍵字"
+      "trust_reason": "只收搜尋關鍵字",
+      "use": "commercial",
+      "use_reason": "條款未禁止商業使用（待逐家查證，見 docs/免費服務清單.md）"
     }
   ]
 }

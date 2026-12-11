@@ -88,7 +88,7 @@ class AskTest(unittest.TestCase):
         return p
 
     def prov(self, name, kind='openai', **kw):
-        return {'name': name, 'kind': kind, 'base_url': f'{self.base}/{name}', 'models': ['m1'], 'trust': 'A', **kw}
+        return {'name': name, 'kind': kind, 'base_url': f'{self.base}/{name}', 'models': ['m1'], 'trust': 'A', 'use': 'commercial', **kw}
 
     def run_cli(self, *args):
         q = os.path.join(self.tmp, 'q.md'); open(q, 'w', encoding='utf-8').write('測試題目')
@@ -112,6 +112,21 @@ class AskTest(unittest.TestCase):
         self.conf([self.prov('ok', max_tokens=4096)])
         self.run_cli()
         self.assertEqual(HITS['last_body'].get('max_tokens'), 4096)
+
+    def test_commercial_task_skips_noncommercial_provider(self):
+        self.conf([self.prov('busy', use='noncommercial'), self.prov('ok')])
+        self.assertIn('回答：ok', self.run_cli())
+        self.assertEqual(HITS.get('busy', 0), 0, '商業用途派給了只允許非商業的來源')
+
+    def test_noncommercial_task_can_use_it(self):
+        self.conf([self.prov('ok', use='noncommercial')])
+        self.assertIn('回答：ok', self.run_cli('--purpose', 'noncommercial'))
+
+    def test_missing_use_is_strict(self):
+        p = self.prov('ok'); p.pop('use')
+        self.conf([p])
+        with self.assertRaises(SystemExit):
+            self.run_cli()
 
     def test_level_picks_trusted_providers(self):
         self.conf([self.prov('busy', trust='C'), self.prov('broken', trust='B'), self.prov('ok', trust='A')])

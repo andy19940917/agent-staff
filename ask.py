@@ -7,6 +7,7 @@
 3. 只連 providers.json 列出的 https 網址。
 4. 金鑰從 macOS 鑰匙圈（或環境變數）讀，不寫進任何檔案、紀錄或畫面。
 5. 分級：每個任務有等級（level 0～3），只派給信任等級（trust）夠的來源；level 3 一律不派。見 docs/分級制度.md。
+6. 用途：任務預設是商業用途（purpose=commercial），不派給條款只允許非商業／學術用途的來源（use=noncommercial）。
 
 只用 Python 標準函式庫，不需要安裝任何套件。
 
@@ -21,6 +22,7 @@
 收件匣（讓主管 agent 不用人工介入就能派工；金鑰仍只在本機鑰匙圈）：
   題目：runs/queue/<題號>.json  {"prompt": "…", "level": 1, "search": false, "provider": null, "system": null}
         level 沒寫當作 2（只派給 A 級），寧可少派、不可多給。
+        purpose 沒寫當作 commercial；只有確定是非商業、學術用途的任務才寫 "noncommercial"。
   回答：runs/queue/<題號>.answer.md；失敗：runs/queue/<題號>.error.txt；題目處理完移到 runs/queue/done/
   網頁搜尋：runs/queue/<題號>.json  {"type": "web", "query": "…", "domains": ["…"], "max_results": 8}
         → runs/queue/<題號>.answer.json（[{title, url, snippet}]，只是資料，程式不會打開這些網址）
@@ -71,6 +73,19 @@ def level_of(v):
 
 def allowed(p, level):
     return p.get('trust', 'C') in LEVEL_TRUST[level]
+
+
+PURPOSES = ('commercial', 'noncommercial')
+
+
+def purpose_of(v):
+    """任務用途：沒給或看不懂就當作商業用途（最嚴）。"""
+    return v if v in PURPOSES else 'commercial'
+
+
+def use_ok(p, purpose):
+    """商業用途的任務不能派給只允許非商業用途的來源；沒寫 use 的來源當作只允許非商業（寧可嚴）。"""
+    return purpose == 'noncommercial' or p.get('use', 'noncommercial') == 'commercial'
 
 
 class Exhausted(Exception):
@@ -208,9 +223,10 @@ def call_gemini(p, model, key, system, prompt, search):
 CALL = {'openai': call_openai, 'gemini': call_gemini}
 
 
-def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None, level=DEFAULT_LEVEL):
+def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None, level=DEFAULT_LEVEL, purpose='commercial'):
     """依序試每個來源、每個模型；回傳 dict（text、provider、model、sources）。全部失敗就丟 SystemExit。"""
     level = level_of(level)
+    purpose = purpose_of(purpose)
     if level == 3:
         raise SystemExit('等級 3（機密）的任務不派給任何員工')
     providers = providers or load_providers()
@@ -224,6 +240,8 @@ def ask(prompt, system=DEFAULT_SYSTEM, search=False, only=None, providers=None, 
             continue
         if not allowed(p, level):
             tried.append(f"{p['name']}：信任等級 {p.get('trust', 'C')} 不能接等級 {level} 的任務"); continue
+        if not use_ok(p, purpose):
+            tried.append(f"{p['name']}：條款只允許非商業用途，不能接商業用途的任務"); continue
         if search and not p.get('search'):
             continue
         u = day.setdefault(p['name'], {'count': 0, 'exhausted': []})
@@ -280,7 +298,7 @@ def list_models(p, key):
     return sorted(i for i in ids if i)
 
 
-def web_search(query, domains=None, max_results=8, providers=None, level=DEFAULT_LEVEL):
+def web_search(query, domains=None, max_results=8, providers=None, level=DEFAULT_LEVEL, purpose='commercial'):
     """網頁搜尋（Tavily 等搜尋服務）。回傳 [{title, url, snippet}]；程式不會打開這些網址。關鍵字也算任務內容，一樣分級。"""
     level = level_of(level)
     if level == 3:
@@ -295,6 +313,8 @@ def web_search(query, domains=None, max_results=8, providers=None, level=DEFAULT
             continue
         if not allowed(p, level):
             tried.append(f"{p['name']}：信任等級 {p.get('trust', 'C')} 不能接等級 {level} 的任務"); continue
+        if not use_ok(p, purpose_of(purpose)):
+            tried.append(f"{p['name']}：條款只允許非商業用途，不能接商業用途的任務"); continue
         u = day.setdefault(p['name'], {'count': 0, 'exhausted': []})
         if not isinstance(u.get('exhausted'), list):
             u['exhausted'] = []
@@ -341,14 +361,14 @@ def answer_task(path):
     with open(path, encoding='utf-8') as f:
         t = json.load(f)
     if t.get('type') == 'web':
-        res = web_search(t.get('query', ''), t.get('domains') or None, t.get('max_results', 8), level=t.get('level'))
+        res = web_search(t.get('query', ''), t.get('domains') or None, t.get('max_results', 8), level=t.get('level'), purpose=t.get('purpose'))
         with open(os.path.join(q, tid + '.answer.json'), 'w', encoding='utf-8') as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
         return {'provider': '網頁搜尋', 'model': f'{len(res)} 筆'}
     prompt = str(t.get('prompt') or '')
     if not prompt or len(prompt) > MAX_PROMPT:
         raise SystemExit(f'題目是空的或太長（{len(prompt)} 字元）')
-    r = ask(prompt, str(t.get('system') or DEFAULT_SYSTEM), bool(t.get('search')), t.get('provider') or None, level=t.get('level'))
+    r = ask(prompt, str(t.get('system') or DEFAULT_SYSTEM), bool(t.get('search')), t.get('provider') or None, level=t.get('level'), purpose=t.get('purpose'))
     with open(os.path.join(q, tid + '.answer.md'), 'w', encoding='utf-8') as f:
         f.write(render(r))
     return r
@@ -397,6 +417,7 @@ def main(argv=None):
     ap.add_argument('--search', action='store_true', help='要上網查：只派給 providers.json 裡 search=true 的來源')
     ap.add_argument('--provider', help='只用指定的來源')
     ap.add_argument('--level', type=int, default=DEFAULT_LEVEL, help='任務等級 0～3（預設 2；見 docs/分級制度.md）')
+    ap.add_argument('--purpose', choices=PURPOSES, default='commercial', help='任務用途（預設 commercial；只有非商業、學術用途才用 noncommercial）')
     ap.add_argument('--system', help='系統提示檔（不給就用預設：只用文字回答、附來源）')
     ap.add_argument('--status', action='store_true', help='顯示今天各來源的用量')
     ap.add_argument('--watch', action='store_true', help='收件匣模式：常駐，自動回答 runs/queue/ 裡的題目')
@@ -405,7 +426,7 @@ def main(argv=None):
     ap.add_argument('--domains', help='只搜這些網站，逗號分隔（搭配 --web）')
     a = ap.parse_args(argv)
     if a.web:
-        for x in web_search(a.web, a.domains.split(',') if a.domains else None, level=a.level):
+        for x in web_search(a.web, a.domains.split(',') if a.domains else None, level=a.level, purpose=a.purpose):
             print(f"- {x['title']}\n  {x['url']}\n  {x['snippet'][:120]}")
         return
     if a.models:
@@ -426,7 +447,7 @@ def main(argv=None):
         for p in load_providers():
             u = day.get(p['name'], {'count': 0, 'exhausted': []})
             ex = u['exhausted'] if isinstance(u.get('exhausted'), list) else []
-            print(f"{p['name']:12} [{p.get('trust', 'C')}] 今天 {u['count']:4} 次／上限 {p.get('daily_limit', '不限')}{'（額度用完：' + '、'.join(ex) + '）' if ex else ''}"
+            print(f"{p['name']:12} [{p.get('trust', 'C')}{'' if p.get('use') == 'commercial' else '・非商業'}] 今天 {u['count']:4} 次／上限 {p.get('daily_limit', '不限')}{'（額度用完：' + '、'.join(ex) + '）' if ex else ''}"
                   f"{'' if get_key(p['name']) else '（沒有金鑰）'}")
         return
     if not a.prompt or not a.out:
@@ -439,7 +460,7 @@ def main(argv=None):
     if a.system:
         with open(a.system, encoding='utf-8') as f:
             system = f.read()
-    r = ask(prompt, system, a.search, a.provider, level=a.level)
+    r = ask(prompt, system, a.search, a.provider, level=a.level, purpose=a.purpose)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, 'w', encoding='utf-8') as f:
         f.write(render(r))
