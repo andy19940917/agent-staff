@@ -61,7 +61,7 @@ python3 ask.py --watch
 ## 目前的員工（2026-12-11）
 
 AI 員工 5 家（Groq、OpenRouter、Gemini API、Cohere、Cloudflare Workers AI）＋搜尋服務 1 家（Tavily）。
-Mistral 停用（沒有免費 API）、NVIDIA 暫停（帳號待驗證）。各家實測結果與踩過的坑見 [docs/實測紀錄.md](docs/實測紀錄.md)。
+Mistral 停用（沒有免費 API）、NVIDIA 暫停（帳號待驗證）。各家實測結果與踩過的坑見 [docs/實測紀錄.md](docs/實測紀錄.md)；其他服務為什麼沒有加入，見 [docs/免費服務清單.md](docs/免費服務清單.md)。
 
 ## 檔案
 
@@ -69,6 +69,7 @@ Mistral 停用（沒有免費 API）、NVIDIA 暫停（帳號待驗證）。各�
 |---|---|
 | `ask.py` | 派工程式 |
 | `providers.json` | 各家來源（AI 模型與搜尋服務）：網址、模型、每天上限、資料政策、國家、最後確認日 |
+| `docs/免費服務清單.md` | 哪些免費服務能用、不能用、不敢用（含最後查證日期） |
 | `docs/金鑰設定.md` | 申請金鑰、存進鑰匙圈、確認 |
 | `docs/新增來源.md` | 加一家新來源的步驟與審查清單 |
 | `docs/實測紀錄.md` | 各家實測狀態、踩過的坑與解法 |
