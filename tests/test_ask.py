@@ -86,7 +86,7 @@ class AskTest(unittest.TestCase):
         return p
 
     def prov(self, name, kind='openai', **kw):
-        return {'name': name, 'kind': kind, 'base_url': f'{self.base}/{name}', 'models': ['m1'], **kw}
+        return {'name': name, 'kind': kind, 'base_url': f'{self.base}/{name}', 'models': ['m1'], 'trust': 'A', **kw}
 
     def run_cli(self, *args):
         q = os.path.join(self.tmp, 'q.md'); open(q, 'w', encoding='utf-8').write('測試題目')
@@ -100,6 +100,37 @@ class AskTest(unittest.TestCase):
             for f in fs:
                 text += open(os.path.join(d, f), encoding='utf-8', errors='ignore').read()
         return text
+
+    def test_level_picks_trusted_providers(self):
+        self.conf([self.prov('busy', trust='C'), self.prov('broken', trust='B'), self.prov('ok', trust='A')])
+        self.assertIn('回答：ok', self.run_cli('--level', '2'))
+        self.assertEqual((HITS.get('busy', 0), HITS.get('broken', 0)), (0, 0), '等級 2 不能派給 B、C')
+
+    def test_level_0_can_use_c(self):
+        self.conf([self.prov('ok', trust='C')])
+        self.assertIn('回答：ok', self.run_cli('--level', '0'))
+
+    def test_level_3_never_sent(self):
+        self.conf([self.prov('ok')])
+        with self.assertRaises(SystemExit):
+            self.run_cli('--level', '3')
+        self.assertEqual(HITS.get('ok', 0), 0)
+
+    def test_missing_trust_and_level_are_strict(self):
+        p = self.prov('ok'); p.pop('trust')
+        self.conf([p])
+        with self.assertRaises(SystemExit):
+            self.run_cli()  # 沒寫 level → 2；沒寫 trust → C → 不派
+        self.assertEqual(HITS.get('ok', 0), 0)
+
+    def test_queue_task_level(self):
+        self.conf([self.prov('ok', trust='B')])
+        q = os.path.join(self.tmp, 'runs', 'queue'); os.makedirs(q)
+        json.dump({'prompt': '公開資料', 'level': 1}, open(os.path.join(q, 'a1.json'), 'w', encoding='utf-8'))
+        json.dump({'prompt': '內部資料'}, open(os.path.join(q, 'a2.json'), 'w', encoding='utf-8'))
+        ask.watch_once()
+        self.assertTrue(os.path.exists(os.path.join(q, 'a1.answer.md')))
+        self.assertTrue(os.path.exists(os.path.join(q, 'a2.error.txt')), '沒寫 level 的任務不能派給 B')
 
     def test_answer_saved_verbatim_never_executed(self):
         self.conf([self.prov('ok')])
@@ -203,7 +234,7 @@ class AskTest(unittest.TestCase):
 
     def test_web_search(self):
         self.conf([self.prov('ok'), self.prov('tav', kind='tavily')])
-        res = ask.web_search('胃脹氣 飲食', ['a.gov.tw'])
+        res = ask.web_search('範例 關鍵字', ['a.gov.tw'])
         self.assertEqual([x['url'] for x in res], ['https://a.gov.tw/x'])  # 非 http(s) 的網址丟掉
         self.assertEqual(HITS['last_body']['include_domains'], ['a.gov.tw'])
         self.assertEqual(HITS['last_auth'], 'Bearer ' + FAKE_KEY)

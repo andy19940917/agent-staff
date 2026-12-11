@@ -1,5 +1,5 @@
 {
-  "_說明": "各家免費來源。依順序派工，額度用完或失敗就換下一家。模型名稱、上限常常改，checked 是最後確認日；改之前先看各家官方文件。金鑰不放這裡，見 docs/金鑰設定.md。 模型清單用 python3 ask.py --models <來源> 查。",
+  "_說明": "各家免費來源。依順序派工，額度用完或失敗就換下一家。模型名稱、上限常常改，checked 是最後確認日；改之前先看各家官方文件。金鑰不放這裡，見 docs/金鑰設定.md。 模型清單用 python3 ask.py --models <來源> 查。 trust 是信任等級（A／B／C），決定能接哪些等級的任務，見 docs/分級制度.md；沒寫 trust 的來源當作 C。",
   "providers": [
     {
       "name": "groq",
@@ -17,7 +17,9 @@
       "checked": "2026-12-10",
       "enabled": true,
       "country": "美國",
-      "note": "服務在美國；qwen 系列是中國阿里巴巴開發的開源模型，但由 Groq 在美國執行，資料不送到中國"
+      "note": "服務在美國；qwen 系列是中國阿里巴巴開發的開源模型，但由 Groq 在美國執行，資料不送到中國",
+      "trust": "A",
+      "trust_reason": "官方條款不拿輸入訓練"
     },
     {
       "name": "openrouter",
@@ -35,7 +37,9 @@
       "checked": "2026-12-10",
       "enabled": true,
       "country": "美國",
-      "note": "服務在美國；免費模型由各家供應，選模型時排除中國的服務商"
+      "note": "服務在美國；免費模型由各家供應，選模型時排除中國的服務商",
+      "trust": "B",
+      "trust_reason": "轉接平台，免費模型由各家供應，部分會拿輸入訓練"
     },
     {
       "name": "gemini",
@@ -53,7 +57,9 @@
       "checked": "2026-12-10",
       "enabled": true,
       "country": "美國",
-      "note": "2026-12-10 實測：免費方案開 Google 搜尋一律 429（額度為零）；2.5 系列回 404。先不開搜尋。"
+      "note": "2026-12-10 實測：免費方案開 Google 搜尋一律 429（額度為零）；2.5 系列回 404。先不開搜尋。",
+      "trust": "B",
+      "trust_reason": "免費方案的輸入可能用於改進產品"
     },
     {
       "name": "mistral",
@@ -70,7 +76,9 @@
       "country": "法國",
       "note": "2026-12-11 實測：API 回 402；方案頁只有 Free（網頁版聊天，不含 API）、Pro、Team、Pay-as-you-go，免費 API（Experiment）已不提供。停用，不付費。",
       "checked": "2026-12-11",
-      "enabled": false
+      "enabled": false,
+      "trust": "A",
+      "trust_reason": "歐盟 GDPR"
     },
     {
       "name": "cloudflare",
@@ -87,7 +95,9 @@
       "country": "美國",
       "note": "免費每天 10,000 neurons（UTC 0 點重置），超過就停；daily_limit 設保守，實測後再調",
       "checked": "2026-12-11",
-      "enabled": true
+      "enabled": true,
+      "trust": "A",
+      "trust_reason": "官方聲明不拿輸入訓練"
     },
     {
       "name": "nvidia",
@@ -104,7 +114,9 @@
       "country": "美國",
       "note": "2026-12-11：新帳號要聯絡客服驗證才能產生金鑰（API Access Unavailable）。暫停；驗證後改 enabled=true。",
       "checked": "2026-12-11",
-      "enabled": false
+      "enabled": false,
+      "trust": "A",
+      "trust_reason": "官方聲明不拿輸入訓練"
     },
     {
       "name": "cohere",
@@ -120,7 +132,9 @@
       "country": "加拿大",
       "note": "用 OpenAI 相容端點；模型名稱實測後再調",
       "checked": "2026-12-11",
-      "enabled": true
+      "enabled": true,
+      "trust": "A",
+      "trust_reason": "加拿大，企業級合規"
     },
     {
       "name": "tavily",
@@ -134,7 +148,9 @@
       "country": "美國",
       "note": "免費方案每月 1,000 點、不用信用卡；每天上限設 30 次留緩衝",
       "checked": "2026-12-11",
-      "enabled": true
+      "enabled": true,
+      "trust": "A",
+      "trust_reason": "只收搜尋關鍵字"
     }
   ]
 }
